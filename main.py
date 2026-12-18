@@ -1,3 +1,4 @@
+import os
 import re
 import subprocess
 from fastapi import FastAPI, HTTPException, Query
@@ -15,11 +16,25 @@ app.add_middleware(
 )
 
 VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
+COOKIES_PATH = "/tmp/yt_cookies.txt"
+
+
+def get_cookie_file():
+    raw = os.environ.get("YOUTUBE_COOKIES", "").strip()
+    if raw:
+        with open(COOKIES_PATH, "w", encoding="utf-8") as f:
+            f.write(raw)
+        return COOKIES_PATH
+    return None
 
 
 @app.get("/")
 def health():
-    return {"status": "ok", "service": "vex-music-proxy"}
+    return {
+        "status": "ok",
+        "service": "vex-music-proxy",
+        "cookies_loaded": bool(os.environ.get("YOUTUBE_COOKIES", "").strip()),
+    }
 
 
 @app.get("/search")
@@ -33,6 +48,10 @@ def search(
         "extract_flat": True,
         "skip_download": True,
     }
+    cookie_file = get_cookie_file()
+    if cookie_file:
+        ydl_opts["cookiefile"] = cookie_file
+
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(f"ytsearch{limit}:{q}", download=False)
@@ -63,7 +82,16 @@ def stream(video_id: str):
         "no_warnings": True,
         "format": "bestaudio/best",
         "noplaylist": True,
+        "extractor_args": {
+            "youtube": {
+                "player_client": ["android", "ios", "web"],
+            }
+        },
     }
+    cookie_file = get_cookie_file()
+    if cookie_file:
+        ydl_opts["cookiefile"] = cookie_file
+
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(
@@ -121,4 +149,4 @@ def stream(video_id: str):
             "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff",
         },
-      )
+    )
